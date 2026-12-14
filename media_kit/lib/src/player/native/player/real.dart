@@ -1432,7 +1432,20 @@ class NativePlayer extends PlatformPlayer {
               }
             }
           case 'sub-text':
-            if (prop.format == generated.mpv_format.MPV_FORMAT_NODE) {
+            // MPV_FORMAT_NONE：属性当前不可用（字幕被关闭、尚无字幕轨、或
+            // 播放器未初始化）。见 libmpv `client.h` 的 observe 约定：
+            // “if a property is unavailable or retrieving it caused an error,
+            // MPV_FORMAT_NONE will be set in mpv_event_property”。
+            // ⛔ 必须清空对应字段：否则 state.subtitle 会停在上一次的文本，
+            // `Subtitle.toString()` 仍把它拼出来 ⇒ 关闭字幕后画面残留旧字幕。
+            if (prop.format == generated.mpv_format.MPV_FORMAT_NONE) {
+              if (state.subtitle.first.isNotEmpty) {
+                state.subtitle = state.subtitle.copyWith(first: '');
+                if (!subtitleController.isClosed) {
+                  subtitleController.add(state.subtitle);
+                }
+              }
+            } else if (prop.format == generated.mpv_format.MPV_FORMAT_NODE) {
               final value = prop.data.cast<generated.mpv_node>();
               if (value.ref.format == generated.mpv_format.MPV_FORMAT_STRING) {
                 final text = value.ref.u.string.toDartString();
@@ -1443,7 +1456,16 @@ class NativePlayer extends PlatformPlayer {
               }
             }
           case 'secondary-sub-text':
-            if (prop.format == generated.mpv_format.MPV_FORMAT_NODE) {
+            // 同上：副字幕被 `secondary-sid=no` 关闭后属性变为不可用。
+            // 这是双字幕功能（副字幕）的关键一环：不清空会让残句一直留在画面上。
+            if (prop.format == generated.mpv_format.MPV_FORMAT_NONE) {
+              if (state.subtitle.second.isNotEmpty) {
+                state.subtitle = state.subtitle.copyWith(second: '');
+                if (!subtitleController.isClosed) {
+                  subtitleController.add(state.subtitle);
+                }
+              }
+            } else if (prop.format == generated.mpv_format.MPV_FORMAT_NODE) {
               final value = prop.data.cast<generated.mpv_node>();
               if (value.ref.format == generated.mpv_format.MPV_FORMAT_STRING) {
                 final text = value.ref.u.string.toDartString();
